@@ -13,7 +13,7 @@ import { paintCloud, paintSky } from "./sky";
  * Painting is seeded from the level, so a level always looks the same.
  */
 
-export { TEX_SCALE } from "./paint";
+export { TEX_SCALE, surface } from "./paint";
 export { LIP_H, LIP_W } from "./pipes";
 export { GROUND_LIP, GROUND_TILE } from "./ground";
 export { HILL_H, HILL_PARALLAX, HILL_PERIOD } from "./hills";

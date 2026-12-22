@@ -99,7 +99,8 @@ bun run sim brutal   # …at a given difficulty
 ## Layout
 
 ```
-server.ts            Bun.serve + HTML import (bundles the client on the fly)
+server.ts            Bun.serve: HTML import with hot reload in dev, prebuilt assets otherwise
+src/assets.ts        production bundle, compression and security headers
 public/index.html    page shell
 src/engine.ts        deterministic fixed-timestep game engine (no DOM)
 src/levels.ts        the 15 level definitions
@@ -111,4 +112,5 @@ src/client.ts        canvas renderer, input, level/phase flow
 scripts/simulate.ts  headless bot campaign report
 tests/bot.test.ts    bot + engine tests
 tests/difficulty.test.ts  difficulty scaling + bot at every setting
+tests/assets.test.ts production serving: headers, gzip, 404s
 ```

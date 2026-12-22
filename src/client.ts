@@ -13,23 +13,25 @@ setupInput({
   languageSelect: document.querySelector<HTMLSelectElement>("#language")!,
 });
 
-// --- main loop: fixed-timestep simulation, render once per frame ------------
+// --- main loop: fixed-timestep simulation, render after updates ------------
 
-let last = performance.now();
+/** Timestamp of the previous frame; null restarts the clock at the next one. */
+let last: number | null = null;
 let acc = 0;
 
 function frame(now: number): void {
-  acc += Math.min((now - last) / 1000, 0.25);
+  acc += Math.min((now - (last ?? now)) / 1000, 0.25);
   last = now;
+  let updated = false;
   while (acc >= DT) {
     update();
     acc -= DT;
+    updated = true;
   }
-  render();
+  // Painting a level's textures stalls the frame. Don't count that time as
+  // play, or the game would lurch forward to catch up.
+  if (render(updated)) last = null;
   requestAnimationFrame(frame);
 }
 
-requestAnimationFrame((t) => {
-  last = t;
-  requestAnimationFrame(frame);
-});
+requestAnimationFrame(frame);
