@@ -24,7 +24,7 @@ import {
   LIP_H,
   LIP_W,
   TEX_SCALE,
-  buildLevelTextures,
+  paintLevelTextures,
   paintMoon,
   surface,
   type LevelTextures,
@@ -32,8 +32,8 @@ import {
 
 let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
-/** The canvas is blank (new or just resized) and must be redrawn even without an update. */
-let blank = true;
+/** The canvas is out of date (new, resized or a level behind): redraw even without an update. */
+let stale = true;
 let canvasDpr = 0;
 
 function resizeCanvas(): void {
@@ -44,7 +44,7 @@ function resizeCanvas(): void {
   canvas.width = Math.round(WIDTH * dpr);
   canvas.height = Math.round(HEIGHT * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  blank = true;
+  stale = true;
 }
 
 /** Grab the canvas context and start tracking DPR/resize. Call once at startup. */
@@ -78,25 +78,40 @@ interface LevelRenderCache {
 }
 
 /**
- * Painted textures by level index: the current level plus, once its banner
- * is up, the next one. Painting takes tens of ms, so the next level's
- * textures are painted during the frozen "level clear" pause rather than on
- * the first frame of play.
+ * Painted textures by level index: the first level (the menu backdrop), the
+ * current one and, once its "level clear" banner is up, the next.
  */
 const texCache = new Map<number, LevelTextures>();
-/** Set when a frame had to paint textures; see render(). */
-let painted = false;
+/** The level being painted, if any. */
+let job: { level: number; steps: ReturnType<typeof paintLevelTextures> } | null = null;
+/** Time per frame to spend painting (ms). A step in progress always finishes. */
+const PAINT_BUDGET = 6;
 
-function texturesFor(i: number): LevelTextures {
-  let tex = texCache.get(i);
-  if (!tex) {
-    // Textures are cosmetic, so they come from the authored level, not the
-    // difficulty-scaled copy in game.level.
-    tex = buildLevelTextures(LEVELS[i]!);
-    texCache.set(i, tex);
-    painted = true;
-  }
-  return tex;
+/**
+ * Paint level `i`'s textures for up to one frame's budget. Returns whether
+ * they are ready; keep calling once per frame until they are. Asking for a
+ * different level abandons the unfinished one.
+ */
+function paintTextures(i: number): boolean {
+  if (texCache.has(i)) return true;
+  // Textures are cosmetic, so they come from the authored level, not the
+  // difficulty-scaled copy in game.level.
+  if (job?.level !== i) job = { level: i, steps: paintLevelTextures(LEVELS[i]!) };
+  const start = performance.now();
+  do {
+    const step = job.steps.next();
+    if (step.done) {
+      texCache.set(i, step.value);
+      job = null;
+      return true;
+    }
+  } while (performance.now() - start < PAINT_BUDGET);
+  return false;
+}
+
+/** Whether the current level can be drawn; if not, paints a bit more of it. */
+export function prepareLevel(): boolean {
+  return paintTextures(state.levelIndex);
 }
 
 let decoLevel = -1;
@@ -166,8 +181,8 @@ function ensureDeco(): void {
     }) as [CanvasGradient, CanvasGradient];
   }
 
-  const tex = texturesFor(state.levelIndex);
-  for (const k of texCache.keys()) if (k !== state.levelIndex) texCache.delete(k);
+  const tex = texCache.get(state.levelIndex)!;
+  for (const k of texCache.keys()) if (k !== 0 && k !== state.levelIndex) texCache.delete(k);
   rc = {
     tex,
     pipe: texPattern(tex.pipeBody, "repeat"),
@@ -622,14 +637,15 @@ function drawVictory(): void {
 /**
  * Draw the current state. Skipped when nothing changed since the last frame
  * (`updated` is false), which is common on displays faster than the 60 Hz
- * simulation. Returns true if the frame stalled to paint level textures.
+ * simulation, or while the level's textures are still being painted.
  */
-export function render(updated: boolean): boolean {
-  if (!updated && !blank) return false;
-  blank = false;
-  painted = false;
+export function render(updated: boolean): void {
+  if (!updated && !stale) return;
+  // An update can start a level that isn't painted yet: draw it once it is.
+  stale = !texCache.has(state.levelIndex);
+  if (stale) return;
   ensureDeco(); // (re)build per-level decorations and gradient cache
-  if (state.phase === "levelDone" && state.phaseT > 0.15) texturesFor(state.levelIndex + 1);
+  if (state.phase === "levelDone" && state.phaseT > 0.15) paintTextures(state.levelIndex + 1);
   const { game, phase, botOn } = state;
   drawSky();
   if (game.level.dark) {
@@ -651,5 +667,4 @@ export function render(updated: boolean): boolean {
   else if (phase === "levelDone") drawLevelDone();
   else if (phase === "dead") drawDead();
   else if (phase === "victory") drawVictory();
-  return painted;
 }
