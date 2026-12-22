@@ -26,17 +26,25 @@ import {
   TEX_SCALE,
   buildLevelTextures,
   paintMoon,
+  surface,
   type LevelTextures,
 } from "./textures";
 
 let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
+/** The canvas is blank (new or just resized) and must be redrawn even without an update. */
+let blank = true;
+let canvasDpr = 0;
 
 function resizeCanvas(): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // Setting the size clears and reallocates the canvas, even to the same value.
+  if (dpr === canvasDpr) return;
+  canvasDpr = dpr;
   canvas.width = Math.round(WIDTH * dpr);
   canvas.height = Math.round(HEIGHT * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  blank = true;
 }
 
 /** Grab the canvas context and start tracking DPR/resize. Call once at startup. */
@@ -76,6 +84,8 @@ interface LevelRenderCache {
  * the first frame of play.
  */
 const texCache = new Map<number, LevelTextures>();
+/** Set when a frame had to paint textures; see render(). */
+let painted = false;
 
 function texturesFor(i: number): LevelTextures {
   let tex = texCache.get(i);
@@ -84,6 +94,7 @@ function texturesFor(i: number): LevelTextures {
     // difficulty-scaled copy in game.level.
     tex = buildLevelTextures(LEVELS[i]!);
     texCache.set(i, tex);
+    painted = true;
   }
   return tex;
 }
@@ -100,8 +111,8 @@ let sunDisc: CanvasGradient | null = null;
 let moonHalo: CanvasGradient | null = null;
 let moonSprite: HTMLCanvasElement | null = null;
 let birdBody: CanvasGradient | null = null;
-let vignetteDark: CanvasGradient | null = null;
-let vignetteLight: CanvasGradient | null = null;
+let vignetteDark: HTMLCanvasElement | null = null;
+let vignetteLight: HTMLCanvasElement | null = null;
 
 const STAR_HUES = ["#fdf6d8", "#cfe6ff", "#ffe0e8", "#e2ffe9"];
 const MOON_R = 26;
@@ -420,23 +431,25 @@ function drawWeather(): void {
   ctx.globalAlpha = 1;
 }
 
-function makeVignette(edgeAlpha: number): CanvasGradient {
-  const g = ctx.createRadialGradient(
+/** Pre-painted, as filling the whole canvas with a radial gradient is slow. */
+function makeVignette(edgeAlpha: number): HTMLCanvasElement {
+  const [cv, c] = surface(WIDTH, HEIGHT);
+  const g = c.createRadialGradient(
     WIDTH / 2, PLAY_H / 2, PLAY_H * 0.35,
     WIDTH / 2, PLAY_H / 2, PLAY_H * 0.95,
   );
   g.addColorStop(0, "rgba(0,0,0,0)");
   g.addColorStop(1, `rgba(0,0,0,${edgeAlpha})`);
-  return g;
+  c.fillStyle = g;
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+  return cv;
 }
 
 function drawVignette(): void {
-  if (state.game.level.dark) {
-    ctx.fillStyle = (vignetteDark ??= makeVignette(0.38));
-  } else {
-    ctx.fillStyle = (vignetteLight ??= makeVignette(0.15));
-  }
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  const vignette = state.game.level.dark
+    ? (vignetteDark ??= makeVignette(0.38))
+    : (vignetteLight ??= makeVignette(0.15));
+  ctx.drawImage(vignette, 0, 0, WIDTH, HEIGHT);
 }
 
 function drawBotAim(): void {
@@ -606,7 +619,15 @@ function drawVictory(): void {
   ctx.globalAlpha = 1;
 }
 
-export function render(): void {
+/**
+ * Draw the current state. Skipped when nothing changed since the last frame
+ * (`updated` is false), which is common on displays faster than the 60 Hz
+ * simulation. Returns true if the frame stalled to paint level textures.
+ */
+export function render(updated: boolean): boolean {
+  if (!updated && !blank) return false;
+  blank = false;
+  painted = false;
   ensureDeco(); // (re)build per-level decorations and gradient cache
   if (state.phase === "levelDone" && state.phaseT > 0.15) texturesFor(state.levelIndex + 1);
   const { game, phase, botOn } = state;
@@ -630,4 +651,5 @@ export function render(): void {
   else if (phase === "levelDone") drawLevelDone();
   else if (phase === "dead") drawDead();
   else if (phase === "victory") drawVictory();
+  return painted;
 }
