@@ -1,6 +1,6 @@
 import { DT } from "./engine";
 import { setupInput } from "./input";
-import { initRenderer, render } from "./render";
+import { initRenderer, prepareLevel, render } from "./render";
 import { update } from "./state";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
@@ -20,6 +20,12 @@ let last: number | null = null;
 let acc = 0;
 
 function frame(now: number): void {
+  // Hold the game (and its clock) while the level's textures are painted.
+  if (!prepareLevel()) {
+    last = null;
+    requestAnimationFrame(frame);
+    return;
+  }
   acc += Math.min((now - (last ?? now)) / 1000, 0.25);
   last = now;
   let updated = false;
@@ -28,9 +34,7 @@ function frame(now: number): void {
     acc -= DT;
     updated = true;
   }
-  // Painting a level's textures stalls the frame. Don't count that time as
-  // play, or the game would lurch forward to catch up.
-  if (render(updated)) last = null;
+  render(updated);
   requestAnimationFrame(frame);
 }
 

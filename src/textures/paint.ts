@@ -114,11 +114,12 @@ function makeNoiseTile(rng: Rng, octaves: [number, number][]): HTMLCanvasElement
   return c;
 }
 
-export function makeGrain(rng: Rng): Grain {
-  return {
-    grit: makeNoiseTile(rng, [[32, 0.45], [0, 0.55]]),
-    mottle: makeNoiseTile(rng, [[6, 0.65], [12, 0.35]]),
-  };
+/** Makes one tile per step, as they are slow enough to want separate frames. */
+export function* makeGrain(rng: Rng): Generator<void, Grain> {
+  const grit = makeNoiseTile(rng, [[32, 0.45], [0, 0.55]]);
+  yield;
+  const mottle = makeNoiseTile(rng, [[6, 0.65], [12, 0.35]]);
+  return { grit, mottle };
 }
 
 /** Overlay grit and mottling on whatever is already painted (source-atop). */

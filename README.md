@@ -60,7 +60,8 @@ mossy stone, riveted steel, copper patina, ice, brick, lava-cracked basalt, crys
 `terrain` (meadow, desert, beach, marsh, rocky, snow, volcanic, void) that shapes its ground
 and three-layer parallax hills — tree clumps, dunes, palms, snow caps, a smoking volcano.
 These are painted procedurally into offscreen textures when a level loads (`src/textures/`),
-seeded from the level so it always looks the same; frames then just tile and blit them. The
+seeded from the level so it always looks the same; frames then just tile and blit them.
+Painting is spread over several frames so the page never freezes, and the
 next level's textures are painted during the "level clear" pause, so play never stutters.
 
 ## Difficulty
