@@ -1,4 +1,4 @@
-import { DT } from "./engine";
+import { createClock } from "./clock";
 import { setupInput } from "./input";
 import { initRenderer, prepareLevel, render } from "./render";
 import { update } from "./state";
@@ -15,26 +15,18 @@ setupInput({
 
 // --- main loop: fixed-timestep simulation, render after updates ------------
 
-/** Timestamp of the previous frame; null restarts the clock at the next one. */
-let last: number | null = null;
-let acc = 0;
+const clock = createClock();
 
 function frame(now: number): void {
   // Hold the game (and its clock) while the level's textures are painted.
   if (!prepareLevel()) {
-    last = null;
+    clock.pause();
     requestAnimationFrame(frame);
     return;
   }
-  acc += Math.min((now - (last ?? now)) / 1000, 0.25);
-  last = now;
-  let updated = false;
-  while (acc >= DT) {
-    update();
-    acc -= DT;
-    updated = true;
-  }
-  render(updated);
+  const steps = clock.steps(now);
+  for (let i = 0; i < steps; i++) update();
+  render(steps > 0);
   requestAnimationFrame(frame);
 }
 
