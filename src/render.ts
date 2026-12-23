@@ -35,27 +35,34 @@ let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
 /** The canvas is out of date (new, resized or a level behind): redraw even without an update. */
 let stale = true;
-let canvasDpr = 0;
+/** The canvas may have changed size on screen: check before the next draw. */
+let resized = true;
 
 function resizeCanvas(): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // One canvas pixel per device pixel, as CSS shows the canvas at whatever size
+  // fits the window. Beyond TEX_SCALE the textures have no more detail to give.
+  const shown = (canvas.getBoundingClientRect().width * (window.devicePixelRatio || 1)) / WIDTH;
+  const scale = Math.min(Math.max(shown, 1), TEX_SCALE);
+  const w = Math.round(WIDTH * scale);
+  const h = Math.round(HEIGHT * scale);
   // Setting the size clears and reallocates the canvas, even to the same value.
-  if (dpr === canvasDpr) return;
-  canvasDpr = dpr;
-  canvas.width = Math.round(WIDTH * dpr);
-  canvas.height = Math.round(HEIGHT * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  stale = true;
+  if (w === canvas.width && h === canvas.height) return;
+  canvas.width = w;
+  canvas.height = h;
+  ctx.setTransform(w / WIDTH, 0, 0, h / HEIGHT, 0, 0);
 }
 
-/** Grab the canvas context and start tracking DPR/resize. Call once at startup. */
+/** Grab the canvas context and start tracking its size on screen. Call once at startup. */
 export function initRenderer(el: HTMLCanvasElement): void {
   canvas = el;
   // Opaque context: the game paints every pixel every frame, so an alpha
   // channel would only add compositing work.
   ctx = canvas.getContext("2d", { alpha: false })!;
-  resizeCanvas();
-  window.addEventListener("resize", resizeCanvas);
+  // Only note the change here: resizing blanks the canvas, so it has to happen
+  // right before a draw or the game would flicker while the window is resized.
+  const onResize = () => void (resized = true);
+  new ResizeObserver(onResize).observe(canvas);
+  window.addEventListener("resize", onResize); // zoom or another monitor's DPR
 }
 
 // --- decorations + textures, regenerated per level ---------------------------
@@ -676,10 +683,14 @@ function drawVictory(): void {
  * simulation, or while the level's textures are still being painted.
  */
 export function render(updated: boolean): void {
-  if (!updated && !stale) return;
+  if (!updated && !stale && !resized) return;
   // An update can start a level that isn't painted yet: draw it once it is.
   stale = !texCache.has(state.levelIndex);
   if (stale) return;
+  if (resized) {
+    resized = false;
+    resizeCanvas();
+  }
   ensureDeco(); // (re)build per-level decorations and gradient cache
   if (state.phase === "levelDone" && state.phaseT > 0.15) paintTextures(state.levelIndex + 1);
   const { game, phase, botOn } = state;
