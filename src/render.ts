@@ -128,6 +128,7 @@ let moonSprite: HTMLCanvasElement | null = null;
 let birdBody: CanvasGradient | null = null;
 let vignetteDark: HTMLCanvasElement | null = null;
 let vignetteLight: HTMLCanvasElement | null = null;
+let hudShade: CanvasGradient | null = null;
 
 const STAR_HUES = ["#fdf6d8", "#cfe6ff", "#ffe0e8", "#e2ffe9"];
 const MOON_R = 26;
@@ -345,14 +346,17 @@ function drawGround(): void {
 
 function drawBird(): void {
   const { game, phase, phaseT } = state;
+  let x = BIRD_X;
   let y = game.y;
   let angle = Math.max(-0.4, Math.min(1.1, game.vy / 520));
   if (phase === "menu") {
-    y = PLAY_H / 2 + Math.sin(phaseT * 2.2) * 9;
+    // Hovers over the top edge of the menu panel, above the title.
+    x = WIDTH / 2;
+    y = 102 + Math.sin(phaseT * 2.2) * 6;
     angle = Math.sin(phaseT * 2.2 + 1) * 0.12;
   }
   ctx.save();
-  ctx.translate(BIRD_X, y);
+  ctx.translate(x, y);
   ctx.rotate(angle);
   // body with volumetric radial shading (gradient cached — local coords)
   if (!birdBody) {
@@ -522,16 +526,32 @@ function panel(w: number, h: number, cy: number): { x: number; y: number } {
   return { x, y };
 }
 
+const HUD_SHADE_H = 96;
+
+/** Darkens the top edge on day levels, where white text would vanish into a pale sky. */
+function drawHudShade(): void {
+  if (state.game.level.dark) return;
+  if (!hudShade) {
+    hudShade = ctx.createLinearGradient(0, 0, 0, HUD_SHADE_H);
+    hudShade.addColorStop(0, "rgba(8,12,24,0.52)");
+    hudShade.addColorStop(0.55, "rgba(8,12,24,0.34)");
+    hudShade.addColorStop(1, "rgba(8,12,24,0)");
+  }
+  ctx.fillStyle = hudShade;
+  ctx.fillRect(0, 0, WIDTH, HUD_SHADE_H);
+}
+
 function drawHud(): void {
   const { game, levelIndex, phase, phaseT, totalScore, deaths, botOn } = state;
   const lvl = game.level;
   const t = strings();
+  drawHudShade();
   shadowText(
     t.hudLevel(levelIndex + 1, LEVELS.length, t.levels[levelIndex]!),
     14, 26, "600 15px system-ui, sans-serif", "#fff", "left", 330,
   );
   for (let i = 0; i < lvl.pipesToClear; i++) {
-    ctx.fillStyle = i < game.score ? "#ffd34e" : "rgba(255,255,255,0.3)";
+    ctx.fillStyle = i < game.score ? "#ffd34e" : "rgba(255,255,255,0.45)";
     ctx.beginPath();
     ctx.arc(19 + i * 13, 40, 4, 0, Math.PI * 2);
     ctx.fill();
@@ -659,12 +679,15 @@ export function render(updated: boolean): void {
   drawGround();
   drawBirdShadow();
   if (botOn && phase === "playing") drawBotAim();
-  drawBird();
+  if (phase !== "menu") drawBird();
   drawWeather();
   drawVignette();
   drawHud();
-  if (phase === "menu") drawMenu();
-  else if (phase === "levelDone") drawLevelDone();
+  if (phase === "menu") {
+    drawMenu();
+    drawBird(); // on top of the panel
+  }
+  if (phase === "levelDone") drawLevelDone();
   else if (phase === "dead") drawDead();
   else if (phase === "victory") drawVictory();
 }
