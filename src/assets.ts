@@ -12,6 +12,27 @@ export type Assets = Map<string, Asset>;
 const sha256 = (data: string | Uint8Array<ArrayBuffer>) =>
   new Bun.CryptoHasher("sha256").update(data).digest("base64");
 
+/** Sent with every response, errors included. */
+const SECURITY_HEADERS = {
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+};
+
+/** A plain-text error. Nothing in it may load or be framed. */
+function errorResponse(status: number, message: string, headers: Record<string, string> = {}): Response {
+  return new Response(message, {
+    status,
+    headers: {
+      ...SECURITY_HEADERS,
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Content-Type": "text/plain;charset=utf-8",
+      ...headers,
+    },
+  });
+}
+
 /** Only our own bundle and the page's inline styles (allowed by hash) may load. */
 function contentSecurityPolicy(html: string): string {
   const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => `'sha256-${sha256(m[1]!)}'`);
@@ -22,6 +43,9 @@ function contentSecurityPolicy(html: string): string {
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
+    // The game never writes HTML from strings, so refuse every such sink.
+    "require-trusted-types-for 'script'",
+    "trusted-types 'none'",
   ].join("; ");
 }
 
@@ -33,11 +57,10 @@ export async function buildAssets(entrypoint: string): Promise<Assets> {
     const raw = new Uint8Array(await out.arrayBuffer());
     const isPage = out.path.endsWith(".html");
     const headers: Record<string, string> = {
+      ...SECURITY_HEADERS,
       "Content-Type": out.type,
       // Bundle names carry a content hash, so only the page needs revalidating.
       "Cache-Control": isPage ? "no-cache" : "public, max-age=31536000, immutable",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
       Vary: "Accept-Encoding",
     };
     if (isPage) headers["Content-Security-Policy"] = contentSecurityPolicy(new TextDecoder().decode(raw));
@@ -58,10 +81,14 @@ function acceptsGzip(header: string | null): boolean {
 }
 
 export function serveAsset(assets: Assets, req: Request): Response {
-  const asset = assets.get(new URL(req.url).pathname);
-  if (!asset) return new Response("Not found", { status: 404 });
+  // req.url is built from the client's Host header, so it may be malformed or
+  // lack an origin, and the URL constructor would throw.
+  const url = URL.parse(req.url, "http://localhost");
+  if (!url) return errorResponse(400, "Bad request");
+  const asset = assets.get(url.pathname);
+  if (!asset) return errorResponse(404, "Not found");
   if (req.method !== "GET" && req.method !== "HEAD") {
-    return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+    return errorResponse(405, "Method not allowed", { Allow: "GET, HEAD" });
   }
   const headers = new Headers(asset.headers);
   headers.set("ETag", asset.etag);
