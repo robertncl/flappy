@@ -44,6 +44,37 @@ describe("production assets", () => {
     expect(get("/", { headers: { "if-none-match": etag } }).status).toBe(304);
   });
 
+  test("errors carry the security headers too", () => {
+    for (const res of [get("/nope"), get("/", { method: "POST" })]) {
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    }
+  });
+
+  test("a malformed Host header gets a 400, not an exception", async () => {
+    const server = Bun.serve({ hostname: "localhost", port: 0, development: false, fetch: (req) => serveAsset(assets, req) });
+    try {
+      // fetch() refuses to send such a header, so speak HTTP directly.
+      const reply = await new Promise<string>((resolve, reject) => {
+        let text = "";
+        Bun.connect({
+          hostname: "localhost",
+          port: server.port!,
+          socket: {
+            open: (s) => void s.write("GET / HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n"),
+            data: (_, chunk) => void (text += chunk.toString()),
+            close: () => resolve(text),
+            error: (_, err) => reject(err),
+          },
+        }).catch(reject);
+      });
+      expect(reply).toStartWith("HTTP/1.1 400");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("unknown paths are 404 and other methods 405", () => {
     for (const path of ["/nope", "/.git/config", "/server.ts"]) expect(get(path).status).toBe(404);
     expect(get("/", { method: "POST" }).status).toBe(405);
