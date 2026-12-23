@@ -10,6 +10,7 @@ import {
   mulberry32,
 } from "./engine";
 import { botView } from "./bot";
+import { effects } from "./effects";
 import { LANGUAGES, language, strings } from "./i18n";
 import { LEVELS } from "./levels";
 import { state } from "./state";
@@ -354,6 +355,8 @@ function drawBird(): void {
     x = WIDTH / 2;
     y = 102 + Math.sin(phaseT * 2.2) * 6;
     angle = Math.sin(phaseT * 2.2 + 1) * 0.12;
+  } else if (effects.tumble) {
+    ({ x, y, angle } = effects.tumble);
   }
   ctx.save();
   ctx.translate(x, y);
@@ -410,16 +413,29 @@ function drawBird(): void {
   ctx.restore();
 }
 
+function drawParticles(): void {
+  for (const p of effects.particles) {
+    ctx.globalAlpha = p.life / p.maxLife;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    if (p.kind === "feather") ctx.ellipse(p.x, p.y, p.r, p.r * 0.4, p.rot, 0, Math.PI * 2);
+    else ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawBirdShadow(): void {
   const { game, phase } = state;
   if (phase === "menu") return;
+  const { x, y } = effects.tumble ?? { x: BIRD_X, y: game.y };
   const groundY = PLAY_H - 3;
-  const k = 1 - Math.min(Math.max(0, groundY - game.y) / PLAY_H, 1);
+  const k = 1 - Math.min(Math.max(0, groundY - y) / PLAY_H, 1);
   ctx.save();
   ctx.globalAlpha = 0.1 + 0.2 * k;
   ctx.fillStyle = "#000";
   ctx.beginPath();
-  ctx.ellipse(BIRD_X, groundY, BIRD_R * (1.1 + 0.5 * k), 4 + 2 * k, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, groundY, BIRD_R * (1.1 + 0.5 * k), 4 + 2 * k, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -679,6 +695,7 @@ export function render(updated: boolean): void {
   drawGround();
   drawBirdShadow();
   if (botOn && phase === "playing") drawBotAim();
+  drawParticles();
   if (phase !== "menu") drawBird();
   drawWeather();
   drawVignette();

@@ -1,6 +1,7 @@
 import { DT, createGame, step, type GameState } from "./engine";
 import { createBot } from "./bot";
 import { NORMAL, clampDifficulty } from "./difficulty";
+import { effects, reducedMotion } from "./effects";
 import { LEVELS } from "./levels";
 
 export type Phase = "menu" | "playing" | "levelDone" | "dead" | "victory";
@@ -82,4 +83,5 @@ export function update(): void {
   } else if (state.phase === "dead") {
     if (state.botOn && state.phaseT > 0.9) startLevel(state.levelIndex);
   }
+  effects.update(state.game, state.phase === "playing", reducedMotion?.matches ?? false);
 }

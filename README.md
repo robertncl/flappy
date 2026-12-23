@@ -109,9 +109,11 @@ src/textures/        procedural per-level textures (pipes, ground, hills, sky, c
 src/difficulty.ts    difficulty settings that scale the levels
 src/i18n.ts          UI translations and browser-language detection
 src/bot.ts           autopilot controller
+src/effects.ts       cosmetic feathers, sparkles and crash tumble
 src/client.ts        canvas renderer, input, level/phase flow
 scripts/simulate.ts  headless bot campaign report
 tests/bot.test.ts    bot + engine tests
 tests/difficulty.test.ts  difficulty scaling + bot at every setting
+tests/effects.test.ts     effects never touch the game state
 tests/assets.test.ts production serving: headers, gzip, 404s
 ```
