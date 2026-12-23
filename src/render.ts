@@ -80,8 +80,6 @@ interface LevelRenderCache {
   tex: LevelTextures;
   /** Pipe body texture, tiled vertically, in pipe-local CSS px. */
   pipe: CanvasPattern;
-  /** Ground texture, tiled horizontally, in CSS px. */
-  ground: CanvasPattern;
   aurora: [CanvasGradient, CanvasGradient] | null;
 }
 
@@ -195,7 +193,6 @@ function ensureDeco(): void {
   rc = {
     tex,
     pipe: texPattern(tex.pipeBody, "repeat"),
-    ground: texPattern(tex.ground, "repeat-x"),
     aurora,
   };
 }
@@ -345,11 +342,15 @@ function drawGround(): void {
   // The texture starts GROUND_LIP above the ground line, so blades, drifts
   // and rocks overlap the pipe bases; below the line it is fully opaque.
   const off = (game.t * game.level.pipeSpeed) % GROUND_TILE;
-  ctx.save();
-  ctx.translate(-off, PLAY_H - GROUND_LIP);
-  ctx.fillStyle = rc!.ground;
-  ctx.fillRect(0, 0, WIDTH + GROUND_TILE, GROUND_H + GROUND_LIP);
-  ctx.restore();
+  // Blitted on whole device pixels: a plain copy, where a pattern fill at a
+  // fractional offset has to filter every pixel. Both edges of a tile are
+  // rounded, so neighbours meet exactly at any canvas scale.
+  const scale = canvas.width / WIDTH;
+  const snap = (x: number) => Math.round(x * scale) / scale;
+  for (let x = -off; x < WIDTH; x += GROUND_TILE) {
+    const left = snap(x);
+    ctx.drawImage(rc!.tex.ground, left, PLAY_H - GROUND_LIP, snap(x + GROUND_TILE) - left, GROUND_H + GROUND_LIP);
+  }
 }
 
 function drawBird(): void {
